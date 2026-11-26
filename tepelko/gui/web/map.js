@@ -151,6 +151,11 @@ function featureOf(o) {
           properties: {id: o.id, color: o.color, height: o.height || 0, kind: o.kind || "", sel: o.id === selected}};
 }
 
+function pad(p) {
+  var c = map.getCanvas();
+  return Math.max(10, Math.min(p, Math.floor(Math.min(c.clientWidth, c.clientHeight) / 4)));
+}
+
 function render() {
   if (!map || !map.getSource("objs")) { setTimeout(render, 200); return; }
   zoomClass();
@@ -196,7 +201,7 @@ function select(id, fly) {
     o.coords.forEach(function (c) { b.extend(c); });
     if (o.geom === "point") map.easeTo({center: b.getCenter(), zoom: Math.max(map.getZoom(), 16.5)});
     else if (map.getZoom() < 15.5 || !map.getBounds().contains(b.getCenter()))
-      map.fitBounds(b, {padding: 140, maxZoom: 18, pitch: map.getPitch(), bearing: map.getBearing()});
+      map.fitBounds(b, {padding: pad(140), maxZoom: 18, pitch: map.getPitch(), bearing: map.getBearing()});
   }
 }
 
@@ -485,7 +490,7 @@ function fitAll() {
   if (!objects.length) return;
   var b = new maplibregl.LngLatBounds();
   objects.forEach(function (o) { o.coords.forEach(function (c) { b.extend(c); }); });
-  map.fitBounds(b, {padding: 80, maxZoom: 17, duration: 0});
+  map.fitBounds(b, {padding: pad(80), maxZoom: 17, duration: 0});
 }
 function setView3D(on) {
   map.easeTo({pitch: on ? 60 : 0, bearing: on ? -20 : 0, duration: 600});

@@ -255,7 +255,10 @@ class MainWindow(QMainWindow):
         self.pending_kind = "hot"
         self._build_ui()
         scr = QApplication.primaryScreen().availableGeometry()
-        self.resize(min(1500, scr.width() - 40), min(920, scr.height() - 60))
+        self.resize(min(1500, scr.width() - 20), min(920, scr.height() - 50))
+        self.resizeDocks([self.props], [min(470, max(340, scr.width() // 4))], Qt.Horizontal)
+        if scr.width() < 1300:
+            self.findChild(QToolBar, "tb").setToolButtonStyle(Qt.ToolButtonIconOnly)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):
@@ -361,12 +364,12 @@ class MainWindow(QMainWindow):
         ll.addWidget(self.tree, 1)
         d = QDockWidget("Projekt", self); d.setWidget(left); d.setObjectName("dock_tree")
         d.setTitleBarWidget(QWidget()); d.setFeatures(QDockWidget.NoDockWidgetFeatures)
-        d.setMinimumWidth(300)
+        d.setMinimumWidth(250)
         self.addDockWidget(Qt.LeftDockWidgetArea, d)
 
         self.props = QDockWidget("Vlastnosti", self); self.props.setObjectName("dock_props")
         self.props.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable)
-        self.props.setMinimumWidth(470)
+        self.props.setMinimumWidth(340)
         self.addDockWidget(Qt.RightDockWidgetArea, self.props)
 
         self.tabs = QTabWidget()
