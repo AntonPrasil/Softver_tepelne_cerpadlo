@@ -35,7 +35,8 @@ jobs:
         id: ver
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.1.0.${GITHUB_RUN_NUMBER}"; fi
+          BASE=$(python -c "import tepelko; print(tepelko.__version__)")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="${BASE}.${GITHUB_RUN_NUMBER}"; fi
           echo "version=$V" >> $GITHUB_OUTPUT
       - name: Vzorový projekt
         run: |
