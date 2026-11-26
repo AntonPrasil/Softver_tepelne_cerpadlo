@@ -38,13 +38,19 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.1.0.${GITHUB_RUN_NUMBER}"; fi
           echo "version=$V" >> $GITHUB_OUTPUT
       - name: Vzorový projekt
-        run: python -c "from tepelko.model import example_project; example_project().save('examples/Vzorove_mestecko.tcp')"
+        run: |
+          New-Item -ItemType Directory -Force -Path examples | Out-Null
+          python -c "from tepelko.model import example_project; example_project().save('examples/Vzorove_mestecko.tcp')"
       - name: PyInstaller
         run: pyinstaller --noconfirm packaging/tepelko.spec
       - name: Inno Setup
         shell: pwsh
         run: |
           if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          # slovenčina patrí medzi neoficiálne preklady Inno Setup → stiahnuť z repozitára Inno Setup
+          try {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/Slovak.isl" -OutFile "packaging\Slovak.isl"
+          } catch { Write-Host "Slovak.isl sa nepodarilo stiahnuť, použije sa angličtina" }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} packaging\installer.iss
       - uses: actions/upload-artifact@v4
         with:

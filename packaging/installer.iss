@@ -21,7 +21,11 @@ PrivilegesRequiredOverridesAllowed=dialog
 WizardStyle=modern
 
 [Languages]
-Name: "sk"; MessagesFile: "compiler:Languages\Slovak.isl"
+#if FileExists(AddBackslash(SourcePath) + "Slovak.isl")
+Name: "sk"; MessagesFile: "Slovak.isl"
+#else
+Name: "en"; MessagesFile: "compiler:Default.isl"
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Vytvoriť ikonu na ploche"; GroupDescription: "Ďalšie ikony:"
