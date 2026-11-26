@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="leaflet.css"/>
+<link rel="stylesheet" href="leaflet.draw.css"/>
+<style>
+ html,body,#map{margin:0;height:100%;font-family:Segoe UI,Arial,sans-serif;font-size:12px}
+ .obj-icon{border-radius:50%;color:#fff;font-weight:bold;text-align:center;border:2px solid #fff;
+   box-shadow:0 0 3px rgba(0,0,0,.6);font-size:11px;line-height:22px}
+ .obj-icon.sel{border-color:#ffeb3b;box-shadow:0 0 0 3px #ffeb3b}
+ .sug-icon{border-radius:50%;background:#888;color:#fff;text-align:center;border:1px dashed #fff;line-height:18px;font-size:10px}
+ .lbl{background:rgba(255,255,255,.85);border:1px solid #999;padding:1px 4px;border-radius:2px;font-size:11px;white-space:nowrap}
+ .popbtn{display:block;margin:3px 0;padding:2px 6px;cursor:pointer}
+ #status{position:absolute;bottom:4px;left:4px;z-index:1000;background:rgba(255,255,255,.85);padding:2px 6px;border:1px solid #aaa}
+</style></head><body>
+<div id="map"></div><div id="status">Mapa</div>
+<script src="leaflet.js" onerror="console.log('leaflet load failed '+this.src)"></script>
+<script src="leaflet.draw.js"></script>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script>
+var bridge = null;
+var map = L.map('map', {zoomControl:true}).setView([48.72, 21.26], 14);
+var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+var topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom:17,
+  attribution:'&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)'});
+var objLayer = L.layerGroup().addTo(map), sugLayer = L.layerGroup().addTo(map);
+L.control.layers({'OpenStreetMap':osm, 'Topografická (OpenTopoMap)':topo}, {'Objekty':objLayer, 'Návrhy z OSM':sugLayer}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+var layers = {}, selected = null, drawer = null, drawType = null, editing = null;
+var status = document.getElementById('status');
+
+new QWebChannel(qt.webChannelTransport, function(ch){ bridge = ch.objects.bridge; bridge.ready(); });
+
+map.on('mousemove', function(e){ status.textContent = e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)
+  + (drawType ? '   |  Kreslenie: '+drawType+' (Esc = zrušiť)' : ''); });
+
+function icon(o, sel){
+  var sz = o.icon.length>1 ? 28 : 24;
+  return L.divIcon({className:'', iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
+    html:'<div class="obj-icon'+(sel?' sel':'')+'" style="background:'+o.color+';width:'+(sz-4)+'px;height:'+(sz-4)+'px;line-height:'+(sz-4)+'px">'+o.icon+'</div>'});
+}
+
+function setObjects(json){
+  var objs = JSON.parse(json);
+  objLayer.clearLayers(); layers = {};
+  objs.forEach(function(o){
+    var lyr;
+    if (o.geom === 'point'){
+      lyr = L.marker(o.coords[0], {icon:icon(o, o.id===selected), draggable:true, title:o.name});
+      lyr.on('dragend', function(e){ var ll=e.target.getLatLng(); bridge.moved(o.id, JSON.stringify([[ll.lat, ll.lng]])); });
+      lyr.bindTooltip(o.name, {direction:'right', offset:[12,0], className:'lbl'});
+    } else {
+      var hot = o.kind === 'hot';
+      lyr = L.polyline(o.coords, {color: hot ? '#d9480f' : '#1c7ed6', weight: o.id===selected ? 7 : 4,
+        dashArray: hot ? null : '8,6', opacity:.9});
+      lyr.bindTooltip(o.name + ' – ' + o.length + ' m', {sticky:true, className:'lbl'});
+      lyr.on('edit', function(e){ bridge.moved(o.id, JSON.stringify(e.target.getLatLngs().map(function(p){return [p.lat,p.lng];}))); });
+    }
+    lyr.on('click', function(){ bridge.selected(o.id); });
+    lyr.addTo(objLayer); layers[o.id] = lyr;
+  });
+  if (selected && layers[selected] && layers[selected].editing && layers[selected].setLatLngs){
+    layers[selected].editing.enable(); editing = layers[selected];
+  }
+}
+
+function selectObject(id, pan){
+  if (editing && editing.editing){ try{editing.editing.disable();}catch(e){} editing = null; }
+  selected = id;
+  var l = layers[id];
+  if (l && pan){ if (l.getLatLng) map.panTo(l.getLatLng()); else map.fitBounds(l.getBounds(), {maxZoom:17}); }
+}
+
+function startDraw(type, geom){
+  cancelDraw(); drawType = type;
+  drawer = geom === 'line' ? new L.Draw.Polyline(map, {shapeOptions:{color:'#d9480f'}, showLength:true, metric:true})
+                           : new L.Draw.Marker(map, {});
+  drawer.enable();
+}
+function cancelDraw(){ if (drawer){ drawer.disable(); drawer=null; } drawType=null; }
+map.on(L.Draw.Event.CREATED, function(e){
+  var c;
+  if (e.layerType === 'marker'){ var ll=e.layer.getLatLng(); c=[[ll.lat, ll.lng]]; }
+  else c = e.layer.getLatLngs().map(function(p){return [p.lat,p.lng];});
+  var t = drawType; drawType = null; drawer = null;
+  bridge.created(t, JSON.stringify(c));
+});
+document.addEventListener('keydown', function(e){ if (e.key==='Escape') cancelDraw(); });
+
+function flyTo(lat, lon, z){ map.setView([lat, lon], z || 15); }
+function fitAll(){ var g = L.featureGroup(Object.values(layers)); if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.2)); }
+
+function setSuggestions(json){
+  sugLayer.clearLayers();
+  JSON.parse(json).forEach(function(s){
+    var m = L.marker([s.lat, s.lon], {icon:L.divIcon({className:'', iconSize:[20,20], html:'<div class="sug-icon">?</div>'})});
+    var html = '<b>'+s.name+'</b><br><i>'+s.kind_label+' (OSM)</i><br>';
+    s.options.forEach(function(op){
+      html += '<button class="popbtn" onclick="adopt(\''+op[0]+'\','+s.lat+','+s.lon+',\''+s.name.replace(/'/g,"")+'\')">Pridať ako: '+op[1]+'</button>';
+    });
+    m.bindPopup(html); m.addTo(sugLayer);
+  });
+}
+function adopt(t, lat, lon, name){ map.closePopup(); bridge.adopt(t, lat, lon, name); }
+</script></body></html>

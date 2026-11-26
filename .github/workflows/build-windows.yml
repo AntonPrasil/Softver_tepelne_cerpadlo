@@ -1,0 +1,57 @@
+name: Zostavenie Windows inštalátora
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pandas requests matplotlib openpyxl CoolProp pytest
+      - run: python -m pytest -q tests
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Inštalácia závislostí
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Verzia
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.1.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$V" >> $GITHUB_OUTPUT
+      - name: Vzorový projekt
+        run: python -c "from tepelko.model import example_project; example_project().save('examples/Vzorove_mestecko.tcp')"
+      - name: PyInstaller
+        run: pyinstaller --noconfirm packaging/tepelko.spec
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} packaging\installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tepelko-Setup-${{ steps.ver.outputs.version }}
+          path: Output/*.exe
+      - name: Release (pri tagu v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Output/*.exe
