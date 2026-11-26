@@ -1,0 +1,1 @@
+Snímky automatického testu 0c3572860e34ee4d0810f74899354988e45d1c09

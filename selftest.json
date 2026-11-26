@@ -1,0 +1,29 @@
+{
+ "version": "0.2.0",
+ "map2d": {
+  "webgl": true,
+  "styleLoaded": true,
+  "raster": 6,
+  "vector": 0,
+  "errors": [],
+  "ready": true,
+  "osmBuildings": 0,
+  "zoom": 12.170832151152077,
+  "pitch": 0
+ },
+ "map3d": {
+  "webgl": true,
+  "styleLoaded": true,
+  "raster": 27,
+  "vector": 2,
+  "errors": [],
+  "ready": true,
+  "osmBuildings": 184,
+  "zoom": 17.0890794004653,
+  "pitch": 60
+ },
+ "sim_ok": true,
+ "variants": 6,
+ "js_log": [],
+ "pass": true
+}
