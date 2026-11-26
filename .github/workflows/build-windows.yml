@@ -2,7 +2,7 @@ name: Zostavenie Windows inštalátora
 
 on:
   push:
-    branches: [main]
+    branches: [main, "v0.*-dev"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -43,6 +43,20 @@ jobs:
           python -c "from tepelko.model import example_project; example_project().save('examples/Vzorove_mestecko.tcp')"
       - name: PyInstaller
         run: pyinstaller --noconfirm packaging/tepelko.spec
+      - name: Automatický test aplikácie na Windows (mapa, 3D, výpočet)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Tepelko\Tepelko.exe" -ArgumentList "--selftest","selftest_out" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "Selftest: časový limit"; exit 1 }
+          Write-Host "Selftest exit code: $($p.ExitCode)"
+          if (Test-Path selftest_out\selftest.json) { Get-Content selftest_out\selftest.json }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-windows
+          path: selftest_out/
       - name: Inno Setup
         shell: pwsh
         run: |

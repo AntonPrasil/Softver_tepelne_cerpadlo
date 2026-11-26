@@ -12,7 +12,7 @@ import os, json
 import numpy as np
 import pandas as pd
 
-UA = {"User-Agent": "hpsim/0.1 (heat pump siting simulator)"}
+UA = {"User-Agent": "TepelkoSim/0.2 (desktop heat pump planning tool)"}
 
 
 def _index(year: int) -> pd.DatetimeIndex:

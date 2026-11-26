@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import requests
 
-UA = {"User-Agent": "hpsim/0.1 (heat pump siting simulator)"}
+UA = {"User-Agent": "TepelkoSim/0.2 (desktop heat pump planning tool)"}
 
 
 def geocode(name: str, country="sk"):
@@ -69,3 +69,18 @@ def survey(name: str, radius_m=5000, route_factor=1.3):
         w, b = objs["wwtp"][0], objs["boiler"][0]
         info["distance_wwtp_boiler_m"] = round(haversine_m((w["lat"], w["lon"]), (b["lat"], b["lon"])) * route_factor)
     return info
+
+
+def search_places(q: str, only_sk=False, limit=10):
+    """Vyhľadanie miest (Nominatim) – zoznam na výber používateľom."""
+    params = dict(q=q, format="json", limit=limit, addressdetails=0, **{"accept-language": "sk"})
+    if only_sk:
+        params["countrycodes"] = "sk"
+    r = requests.get("https://nominatim.openstreetmap.org/search", params=params, headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for j in r.json():
+        out.append({"name": j.get("name") or j["display_name"].split(",")[0], "display": j["display_name"],
+                    "lat": float(j["lat"]), "lon": float(j["lon"]), "type": j.get("type", ""),
+                    "cls": j.get("class", ""), "bbox": [float(x) for x in j.get("boundingbox", [])]})
+    return out

@@ -1,105 +1,48 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<link rel="stylesheet" href="leaflet.css"/>
-<link rel="stylesheet" href="leaflet.draw.css"/>
+<html lang="sk"><head><meta charset="utf-8">
+<link rel="stylesheet" href="maplibre-gl.css"/>
 <style>
- html,body,#map{margin:0;height:100%;font-family:Segoe UI,Arial,sans-serif;font-size:12px}
- .obj-icon{border-radius:50%;color:#fff;font-weight:bold;text-align:center;border:2px solid #fff;
-   box-shadow:0 0 3px rgba(0,0,0,.6);font-size:11px;line-height:22px}
- .obj-icon.sel{border-color:#ffeb3b;box-shadow:0 0 0 3px #ffeb3b}
- .sug-icon{border-radius:50%;background:#888;color:#fff;text-align:center;border:1px dashed #fff;line-height:18px;font-size:10px}
- .lbl{background:rgba(255,255,255,.85);border:1px solid #999;padding:1px 4px;border-radius:2px;font-size:11px;white-space:nowrap}
- .popbtn{display:block;margin:3px 0;padding:2px 6px;cursor:pointer}
- #status{position:absolute;bottom:4px;left:4px;z-index:1000;background:rgba(255,255,255,.85);padding:2px 6px;border:1px solid #aaa}
+ html,body{margin:0;height:100%;font-family:"Segoe UI",Arial,sans-serif;font-size:12px;overflow:hidden}
+ #map{position:absolute;inset:0}
+ #banner{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:5;background:#1f3b57;color:#fff;
+   padding:7px 14px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:13px;display:none;max-width:80%}
+ #banner b{color:#ffd54f}
+ #coords{position:absolute;bottom:4px;left:4px;z-index:5;background:rgba(255,255,255,.88);padding:2px 6px;border:1px solid #aaa;border-radius:2px}
+ #err{position:absolute;top:8px;left:8px;z-index:6;background:#b71c1c;color:#fff;padding:8px 12px;border-radius:4px;display:none;max-width:60%}
+ .lbl{background:rgba(255,255,255,.92);border:1px solid #607d8b;padding:1px 5px;border-radius:3px;font-size:11px;
+   white-space:nowrap;pointer-events:none;color:#263238;font-weight:600}
+ .lbl.sel{background:#ffd54f;border-color:#f57f17}
+ body.z-low .lbl-b:not(.sel), body.z-low .lbl-l:not(.sel){display:none}
+ body.z-vlow .lbl:not(.sel){display:none}
+ .vtx{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #f57f17;cursor:move;box-sizing:border-box}
+ .mid{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.7);border:1px solid #f57f17;cursor:copy;box-sizing:border-box}
+ .ctr{width:22px;height:22px;border-radius:50%;background:#f57f17;border:2px solid #fff;cursor:move;box-sizing:border-box;
+   color:#fff;font-size:14px;line-height:17px;text-align:center;box-shadow:0 0 3px rgba(0,0,0,.5)}
+ .pt{width:22px;height:22px;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:700;font-size:10px;line-height:18px;
+   text-align:center;box-sizing:border-box;box-shadow:0 0 3px rgba(0,0,0,.6);cursor:pointer}
+ .pt.sel{box-shadow:0 0 0 4px #ffd54f}
+ .loc{width:0;height:0}
+ .loc div{position:absolute;left:-11px;top:-30px;width:22px;height:22px;border-radius:50% 50% 50% 0;background:#d32f2f;
+   transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 0 3px rgba(0,0,0,.5)}
+ #ctx{position:absolute;z-index:10;background:#fff;border:1px solid #90a4ae;box-shadow:0 3px 8px rgba(0,0,0,.3);display:none;min-width:220px}
+ #ctx div{padding:5px 12px;cursor:pointer} #ctx div:hover{background:#e3f2fd} #ctx hr{margin:2px 0;border:0;border-top:1px solid #ddd}
+ #tools{position:absolute;top:8px;right:48px;z-index:5;display:flex;gap:4px}
+ #tools button{background:#fff;border:1px solid #90a4ae;border-radius:3px;padding:4px 9px;cursor:pointer;font-size:12px}
+ #tools button.on{background:#1f3b57;color:#fff}
+ .dim{position:absolute;background:rgba(31,59,87,.85);color:#fff;font-size:10px;padding:0 3px;border-radius:2px;pointer-events:none;white-space:nowrap}
 </style></head><body>
-<div id="map"></div><div id="status">Mapa</div>
-<script src="leaflet.js" onerror="console.log('leaflet load failed '+this.src)"></script>
-<script src="leaflet.draw.js"></script>
-<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
-<script>
-var bridge = null;
-var map = L.map('map', {zoomControl:true}).setView([48.72, 21.26], 14);
-var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
-  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-var topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom:17,
-  attribution:'&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)'});
-var objLayer = L.layerGroup().addTo(map), sugLayer = L.layerGroup().addTo(map);
-L.control.layers({'OpenStreetMap':osm, 'Topografická (OpenTopoMap)':topo}, {'Objekty':objLayer, 'Návrhy z OSM':sugLayer}).addTo(map);
-L.control.scale({imperial:false}).addTo(map);
-var layers = {}, selected = null, drawer = null, drawType = null, editing = null;
-var status = document.getElementById('status');
-
-new QWebChannel(qt.webChannelTransport, function(ch){ bridge = ch.objects.bridge; bridge.ready(); });
-
-map.on('mousemove', function(e){ status.textContent = e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)
-  + (drawType ? '   |  Kreslenie: '+drawType+' (Esc = zrušiť)' : ''); });
-
-function icon(o, sel){
-  var sz = o.icon.length>1 ? 28 : 24;
-  return L.divIcon({className:'', iconSize:[sz,sz], iconAnchor:[sz/2,sz/2],
-    html:'<div class="obj-icon'+(sel?' sel':'')+'" style="background:'+o.color+';width:'+(sz-4)+'px;height:'+(sz-4)+'px;line-height:'+(sz-4)+'px">'+o.icon+'</div>'});
-}
-
-function setObjects(json){
-  var objs = JSON.parse(json);
-  objLayer.clearLayers(); layers = {};
-  objs.forEach(function(o){
-    var lyr;
-    if (o.geom === 'point'){
-      lyr = L.marker(o.coords[0], {icon:icon(o, o.id===selected), draggable:true, title:o.name});
-      lyr.on('dragend', function(e){ var ll=e.target.getLatLng(); bridge.moved(o.id, JSON.stringify([[ll.lat, ll.lng]])); });
-      lyr.bindTooltip(o.name, {direction:'right', offset:[12,0], className:'lbl'});
-    } else {
-      var hot = o.kind === 'hot';
-      lyr = L.polyline(o.coords, {color: hot ? '#d9480f' : '#1c7ed6', weight: o.id===selected ? 7 : 4,
-        dashArray: hot ? null : '8,6', opacity:.9});
-      lyr.bindTooltip(o.name + ' – ' + o.length + ' m', {sticky:true, className:'lbl'});
-      lyr.on('edit', function(e){ bridge.moved(o.id, JSON.stringify(e.target.getLatLngs().map(function(p){return [p.lat,p.lng];}))); });
-    }
-    lyr.on('click', function(){ bridge.selected(o.id); });
-    lyr.addTo(objLayer); layers[o.id] = lyr;
-  });
-  if (selected && layers[selected] && layers[selected].editing && layers[selected].setLatLngs){
-    layers[selected].editing.enable(); editing = layers[selected];
-  }
-}
-
-function selectObject(id, pan){
-  if (editing && editing.editing){ try{editing.editing.disable();}catch(e){} editing = null; }
-  selected = id;
-  var l = layers[id];
-  if (l && pan){ if (l.getLatLng) map.panTo(l.getLatLng()); else map.fitBounds(l.getBounds(), {maxZoom:17}); }
-}
-
-function startDraw(type, geom){
-  cancelDraw(); drawType = type;
-  drawer = geom === 'line' ? new L.Draw.Polyline(map, {shapeOptions:{color:'#d9480f'}, showLength:true, metric:true})
-                           : new L.Draw.Marker(map, {});
-  drawer.enable();
-}
-function cancelDraw(){ if (drawer){ drawer.disable(); drawer=null; } drawType=null; }
-map.on(L.Draw.Event.CREATED, function(e){
-  var c;
-  if (e.layerType === 'marker'){ var ll=e.layer.getLatLng(); c=[[ll.lat, ll.lng]]; }
-  else c = e.layer.getLatLngs().map(function(p){return [p.lat,p.lng];});
-  var t = drawType; drawType = null; drawer = null;
-  bridge.created(t, JSON.stringify(c));
-});
-document.addEventListener('keydown', function(e){ if (e.key==='Escape') cancelDraw(); });
-
-function flyTo(lat, lon, z){ map.setView([lat, lon], z || 15); }
-function fitAll(){ var g = L.featureGroup(Object.values(layers)); if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.2)); }
-
-function setSuggestions(json){
-  sugLayer.clearLayers();
-  JSON.parse(json).forEach(function(s){
-    var m = L.marker([s.lat, s.lon], {icon:L.divIcon({className:'', iconSize:[20,20], html:'<div class="sug-icon">?</div>'})});
-    var html = '<b>'+s.name+'</b><br><i>'+s.kind_label+' (OSM)</i><br>';
-    s.options.forEach(function(op){
-      html += '<button class="popbtn" onclick="adopt(\''+op[0]+'\','+s.lat+','+s.lon+',\''+s.name.replace(/'/g,"")+'\')">Pridať ako: '+op[1]+'</button>';
-    });
-    m.bindPopup(html); m.addTo(sugLayer);
-  });
-}
-function adopt(t, lat, lon, name){ map.closePopup(); bridge.adopt(t, lat, lon, name); }
-</script></body></html>
+<div id="map"></div>
+<div id="banner"></div>
+<div id="err"></div>
+<div id="coords">—</div>
+<div id="tools">
+  <button id="b2d" class="on" onclick="setView3D(false)">2D</button>
+  <button id="b3d" onclick="setView3D(true)">3D</button>
+  <button id="bosm" class="on" onclick="toggleOsmBuildings()" title="Okolitá zástavba z OpenStreetMap">Zástavba</button>
+  <button onclick="fitAll()" title="Zobraziť všetky objekty projektu">Celý projekt</button>
+</div>
+<div id="ctx"></div>
+<script src="maplibre-gl.js"></script>
+<script src="qwebchannel.js"></script>
+<script src="map.js"></script>
+</body></html>

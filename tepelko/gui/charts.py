@@ -57,6 +57,7 @@ class ResultsView(QWidget):
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         self.info = QLabel("Výsledky zatiaľ nie sú. Spusť výpočet (F5).")
+        self.info.setWordWrap(True)
         top.addWidget(self.info, 1)
         self.btn_export = QPushButton("Export do Excelu / CSV…"); self.btn_export.clicked.connect(self.export)
         top.addWidget(self.btn_export)
@@ -73,11 +74,40 @@ class ResultsView(QWidget):
         self.cb_var.currentIndexChanged.connect(self.plot_hourly); self.cb_col.currentIndexChanged.connect(self.plot_hourly)
         self.tabs.addTab(w, "Hodinové priebehy")
         self.table_room = QTableWidget(); self.tabs.addTab(self.table_room, "Bilancia kotolne")
+        self.table_bld = QTableWidget(); self.tabs.addTab(self.table_bld, "Budovy – tabuľka")
+        self.p_bld = Plot(); self.tabs.addTab(self.p_bld, "Budovy – grafy")
+        self.buildings, self.bseries = None, {}
 
     COLS = {"cop": "COP TČ [-]", "q_hp": "Výkon TČ [kW]", "q_source": "Odber zo zdroja [kW]",
             "t_src_in": "Teplota zdroja [°C]", "t_supply": "Prívod siete [°C]", "t_return": "Spiatočka [°C]",
             "q_demand": "Potreba tepla [kW]", "q_boiler": "Dohrev kotlom [kW]", "loss_pipe": "Straty potrubia [kW]",
             "t_air": "Vonkajšia teplota [°C]"}
+
+    def show_all(self, r: dict):
+        self.buildings, self.bseries = r.get("buildings"), r.get("bseries", {})
+        self.show_buildings()
+        self.show_results(r["summary"], r["series"], r.get("room"))
+
+    def show_buildings(self):
+        b = self.buildings
+        f = self.p_bld.fig; f.clear()
+        if b is None or b.empty:
+            self.table_bld.clear(); self.table_bld.setRowCount(0); self.p_bld.draw()
+            return
+        fill_table(self.table_bld, b)
+        a1, a2 = f.add_subplot(121), f.add_subplot(122)
+        bottom = np.zeros(12)
+        for i, (k, ts) in enumerate(self.bseries.items()):
+            m = ts["q_heat_W"].groupby(ts.index.month).sum().reindex(range(1, 13), fill_value=0).values / 1e6
+            a1.bar(range(1, 13), m, bottom=bottom, color=COLORS[i % len(COLORS)], label=k)
+            bottom += m
+        a1.set(title="Potreba tepla na vykurovanie [MWh]", xticks=range(1, 13), xticklabels=MONTHS)
+        a1.grid(alpha=.3, axis="y"); a1.legend(fontsize=7)
+        spec = b["Merná potreba [kWh/m²·r]"]
+        a2.barh(range(len(spec)), spec.values, color=[COLORS[i % len(COLORS)] for i in range(len(spec))])
+        a2.set_yticks(range(len(spec)), spec.index)
+        a2.set(title="Merná potreba tepla [kWh/m²·r]"); a2.grid(alpha=.3, axis="x"); a2.invert_yaxis()
+        self.p_bld.draw()
 
     def show_results(self, summary, series, room=None):
         self.summary, self.series, self.extra = summary, series, room
@@ -161,6 +191,8 @@ class ResultsView(QWidget):
                     self.summary.to_excel(xw, sheet_name="Súhrn")
                     if self.extra is not None:
                         self.extra.to_excel(xw, sheet_name="Kotolňa", index=False)
+                    if self.buildings is not None and not self.buildings.empty:
+                        self.buildings.to_excel(xw, sheet_name="Budovy")
                     for i, (k, ts) in enumerate(self.series.items()):
                         ts.to_excel(xw, sheet_name=f"V{i + 1} {k[:24]}".replace("/", "-").replace(":", ""))
             else:
@@ -174,11 +206,12 @@ class ClimateView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
-        self.info = QLabel("Klimatické dáta nie sú načítané. Použi Výpočet → Načítať klímu.")
+        self.info = QLabel("Klimatické dáta nie sú načítané. Použi tlačidlo Klíma alebo Lokalita → Načítať klimatické dáta.")
+        self.info.setWordWrap(True)
         lay.addWidget(self.info)
         self.plot = Plot(); lay.addWidget(self.plot)
 
-    def show(self, wx: pd.DataFrame | None, label=""):
+    def show_climate(self, wx: pd.DataFrame | None, label=""):
         if wx is None:
             return
         self.info.setText(f"{label} &nbsp; Priemer {wx.t_air.mean():.1f} °C, min {wx.t_air.min():.1f} °C, "

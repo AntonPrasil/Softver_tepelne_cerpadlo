@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .demand import heat_demand, network_temps
+from .building import simulate_buildings
 from .sources import build_source, boiler_room_balance
 from .heatpump import cop
 from .pipes import soil_temperature, hot_pipe, cold_pipe
@@ -16,17 +17,35 @@ class SimError(Exception):
     pass
 
 
-def boiler_demand(t_air, bp: dict) -> pd.DataFrame:
-    dem = heat_demand(t_air, bp)
+def boiler_demand(t_air, bp: dict, bld=None) -> pd.DataFrame:
+    """Potreba tepla siete [kW] a teploty. bld = (budovy napojené na kotolňu, hodinové výsledky budov)."""
     net = network_temps(t_air, bp)
+    if bld and bld[0] and bp.get("demand_mode", "z napojených budov") == "z napojených budov":
+        ids, series = bld
+        sh = sum(series[i]["q_heat_W"] for i in ids) / 1000.0
+        dhw = sum(series[i]["q_dhw_W"] for i in ids) / 1000.0
+        f = 1.0 / max(1 - float(bp.get("network_loss_share", 0.1)), 0.05)
+        dem = pd.DataFrame({"q_space": sh * f, "q_dhw": dhw * f}, index=t_air.index)
+        dem["q_demand"] = dem["q_space"] + dem["q_dhw"]
+        dem.attrs["from_buildings"] = len(ids)
+    else:
+        dem = heat_demand(t_air, bp)
+        dem.attrs["from_buildings"] = 0
     return pd.concat([dem, net], axis=1)
+
+
+def connected(project, boiler_id):
+    return [o["id"] for o in project.by_type("building") if o["params"].get("boiler") == boiler_id]
 
 
 def _source(project, v, wx, dem):
     sid = v["source"]
     t_air = wx["t_air"]
     if sid == SOURCE_AIR:
-        return "Vonkajší vzduch", build_source("air", {}, t_air, {})
+        src = build_source("air", {}, t_air, {})
+        if float(v.get("air_solar_K", 0) or 0) > 0 and "ghi" in wx:
+            src["t_in"] = src["t_in"] + float(v["air_solar_K"]) * wx["ghi"] / 1000.0
+        return "Vonkajší vzduch", src
     if sid == SOURCE_BOILER_ROOM:
         bp = project.objects[v["boiler"]]["params"]
         return "Odpadové teplo kotolne", build_source("boiler_room", bp, t_air, {}, demand=dem["q_demand"])
@@ -48,13 +67,13 @@ def _source(project, v, wx, dem):
     raise SimError(f"Objekt '{o['name']}' nie je zdroj tepla")
 
 
-def run_variant(project, variant, wx: pd.DataFrame):
+def run_variant(project, variant, wx: pd.DataFrame, bseries=None):
     v = variant["params"]
     boiler = project.objects.get(v.get("boiler"))
     if not boiler:
         raise SimError(f"{variant['name']}: nie je zvolená sieť/kotolňa")
     s = project.settings
-    dem = boiler_demand(wx["t_air"], boiler["params"])
+    dem = boiler_demand(wx["t_air"], boiler["params"], (connected(project, boiler["id"]), bseries or {}))
     soil = soil_temperature(wx.index, s.get("soil_t_mean", 9.5), s.get("soil_amp", 6.0))
     src_name, src = _source(project, v, wx, dem)
     cp_src = float(src["cp"].iloc[0]) if "cp" in src else CP_W
@@ -141,28 +160,41 @@ def run_variant(project, variant, wx: pd.DataFrame):
     return ts, res
 
 
-def boiler_room_report(project, wx):
+def boiler_room_report(project, wx, bseries=None):
     rows = []
     for b in project.by_type("boiler"):
-        dem = boiler_demand(wx["t_air"], b["params"])
+        dem = boiler_demand(wx["t_air"], b["params"], (connected(project, b["id"]), bseries or {}))
         bal = boiler_room_balance(wx["t_air"], dem["q_demand"], b["params"]) .sum() / 1000
-        rows.append({"Kotolňa": b["name"], "Uvoľnené teplo [MWh]": bal["q_released"],
+        nb = len(connected(project, b["id"])) if b["params"].get("demand_mode", "z napojených budov") == "z napojených budov" else 0
+        rows.append({"Kotolňa": b["name"], "Napojené budovy": nb,
+                     "Potreba tepla siete [MWh]": float(dem["q_demand"].sum()) / 1000,
+                     "Špičkový výkon siete [kW]": float(dem["q_demand"].max()),
+                     "Uvoľnené teplo [MWh]": bal["q_released"],
                      "Straty obálkou [MWh]": bal["q_envelope"], "Straty infiltráciou [MWh]": bal["q_infiltration"],
                      "Využiteľné pre TČ [MWh]": bal["q_available"]})
     return pd.DataFrame(rows)
 
 
 def run_project(project, wx, variant_ids=None, progress=None):
-    series, rows, errors = {}, [], []
+    """Vráti dict: summary, series, errors, buildings (súhrn), bseries (hodinové), room."""
+    errors = []
+    blds = project.by_type("building")
+    if progress:
+        progress(0, 1, f"budovy ({len(blds)})")
+    bseries, bsumm = simulate_buildings(blds, project.library, wx, project.settings["lat"], project.settings["lon"])
+    series, rows = {}, []
     vs = [v for v in project.variants.values() if not variant_ids or v["id"] in variant_ids]
     for i, v in enumerate(vs):
         if progress:
             progress(i, len(vs), v["name"])
         try:
-            ts, r = run_variant(project, v, wx)
+            ts, r = run_variant(project, v, wx, bseries)
             series[v["name"]] = ts
             rows.append(r)
         except SimError as e:
             errors.append(str(e))
     summary = pd.DataFrame(rows).set_index("Variant") if rows else pd.DataFrame()
-    return summary, series, errors
+    bdf = pd.DataFrame(list(bsumm.values())).set_index("Budova") if bsumm else pd.DataFrame()
+    return {"summary": summary, "series": series, "errors": errors, "buildings": bdf,
+            "bseries": {project.objects[k]["name"]: v for k, v in bseries.items()},
+            "room": boiler_room_report(project, wx, bseries)}
