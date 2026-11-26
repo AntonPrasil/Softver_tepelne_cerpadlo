@@ -497,7 +497,14 @@ function toggleOsmBuildings() {
   map.setLayoutProperty("osm-bld", "visibility", v ? "none" : "visible");
   document.getElementById("bosm").classList.toggle("on", !v);
 }
-function status() { return JSON.stringify(window.mapStatus); }
+function status() {
+  var st = Object.assign({}, window.mapStatus);
+  try {
+    st.osmBuildings = map.getSource("ofm") ? map.querySourceFeatures("ofm", {sourceLayer: "building"}).length : -1;
+    st.zoom = map.getZoom(); st.pitch = map.getPitch();
+  } catch (e) { st.osmBuildings = "chyba: " + e; }
+  return JSON.stringify(st);
+}
 
 init();
 new QWebChannel(qt.webChannelTransport, function (ch) {

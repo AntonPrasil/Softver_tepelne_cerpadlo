@@ -57,6 +57,17 @@ jobs:
         with:
           name: selftest-windows
           path: selftest_out/
+      - name: Zverejniť snímky testu do vetvy ci-selftest
+        if: always() && github.event_name == 'push'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p /tmp/shots && cp -r selftest_out/* /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots && git init -q -b ci-selftest
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          echo "Snímky automatického testu ${GITHUB_SHA}" > README.md
+          git add -A && git commit -q -m "selftest ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ci-selftest
       - name: Inno Setup
         shell: pwsh
         run: |
